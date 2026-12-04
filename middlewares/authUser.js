@@ -4,7 +4,6 @@ import jwt from "jsonwebtoken";
 const authUser = async (req, res, next) => {
   try {
     const { token } = req.headers;
-
     if (!token) {
       return res.json({
         success: false,
@@ -13,7 +12,11 @@ const authUser = async (req, res, next) => {
     }
 
     const decoded_token = jwt.verify(token, process.env.JWT_SECRET);
-    req.body.userId = decoded_token.id;
+    if (!req.body) {
+      req.body = decoded_token.id;
+    } else {
+      req.body.userId = decoded_token.id;
+    }
 
     next();
   } catch (error) {

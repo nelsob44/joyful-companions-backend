@@ -3,6 +3,8 @@ import bcrypt from "bcrypt";
 import userModel from "../models/userModel.js";
 import jwt from "jsonwebtoken";
 import { v2 as cloudinary } from "cloudinary";
+import companionModel from "../models/companionModel.js";
+import appointmentModel from "../models/appointmentModel.js";
 
 // API to register user
 const registerUser = async (req, res) => {
@@ -69,7 +71,7 @@ const loginUser = async (req, res) => {
 //API for user profile data
 const getProfile = async (req, res) => {
   try {
-    const { userId } = req.body;
+    const userId = req.body;
     const userData = await userModel.findById(userId).select("-password");
     res.json({ success: true, userData });
   } catch (error) {
@@ -83,7 +85,6 @@ const updateProfile = async (req, res) => {
     const { userId, firstName, lastName, phone, address, dob, gender } =
       req.body;
     const imageFile = req.file;
-
     if (!firstName || !lastName || !phone || !dob || !gender) {
       return res.json({ success: false, message: "Data Missing" });
     }
@@ -103,7 +104,6 @@ const updateProfile = async (req, res) => {
       });
 
       const imageURL = imageUpload.secure_url;
-
       await userModel.findByIdAndUpdate(userId, { image: imageURL });
     }
 
@@ -113,4 +113,75 @@ const updateProfile = async (req, res) => {
   }
 };
 
-export { getProfile, loginUser, registerUser, updateProfile };
+//API to book appointment
+const bookAppointment = async (req, res) => {
+  try {
+    const { userId, companionId, slotDate, slotTime } = req.body;
+
+    const companionData = await companionModel
+      .findById(companionId)
+      .select("-password");
+
+    if (!companionData.available) {
+      return res.json({ success: false, message: "Companion not available" });
+    }
+
+    let slots_booked = companionData.slots_booked;
+
+    if (slots_booked[slotDate]) {
+      if (slots_booked[slotDate].includes(slotTime)) {
+        return res.json({ success: false, message: "Slot not available" });
+      } else {
+        slots_booked[slotDate].push(slotTime);
+      }
+    } else {
+      slots_booked[slotDate] = [];
+      slots_booked[slotDate].push(slotTime);
+    }
+
+    const userData = await userModel.findById(userId).select("-password");
+    delete companionData.slots_booked;
+
+    const appointmentData = {
+      userId,
+      companionId,
+      userData,
+      companionData,
+      amount: companionData.fees,
+      slotTime,
+      slotDate,
+      date: Date.now(),
+    };
+
+    const newAppointment = new appointmentModel(appointmentData);
+    await newAppointment.save();
+
+    //save new slot data in companionData
+    await companionModel.findByIdAndUpdate(companionId, { slots_booked });
+
+    res.json({ success: true, message: "Appointment Booked" });
+  } catch (error) {
+    res.json({ success: false, message: error.message });
+  }
+};
+
+//API for getting user appointments
+const listAppointments = async (req, res) => {
+  try {
+    const userId =
+      typeof req.body === "string" ? req.body : req.body.userId;
+    const appointments = await appointmentModel.find({ userId });
+    res.json({ success: true, appointments });
+  } catch (error) {
+    res.json({ success: false, message: error.message });
+  }
+};
+
+export {
+  getProfile,
+  loginUser,
+  registerUser,
+  updateProfile,
+  bookAppointment,
+  listAppointments,
+};
